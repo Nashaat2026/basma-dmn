@@ -41,7 +41,7 @@ var T0=Date.now(),MARK={},RUNS=0,LOOPS=0,LMS=0,WHY={};function mark(k){if(!(k in
 var CDN="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/";
 var $=function(i){return document.getElementById(i);};
 var H={};location.hash.slice(1).split("&").forEach(function(x){var i=x.indexOf("=");if(i>0){try{H[x.slice(0,i)]=decodeURIComponent(x.slice(i+1));}catch(e){}}});
-var U=H.u||"",CODE=/^\d{3,6}$/.test(H.c||"")?H.c:"",TYPE=H.t==="out"?"out":(H.t==="in"||H.t==="in!"?H.t:""),TOK=H.k||"",TK=H.b||null,QR=String(H.q||"").slice(0,40);
+var U=H.u||"",CODE=/^\d{3,6}$/.test(H.c||"")?H.c:"",TYPE=H.t==="out"?"out":(H.t==="in"||H.t==="in!"?H.t:""),TOK=H.k||"",TK=H.b||null,NAME=String(H.n||"").slice(0,30),QR=String(H.q||"").slice(0,40);
 function show(t,c){var m=$("msg");m.textContent=t;m.className=c;}
 function tip(t){$("tip").textContent=t;}
 function camOff(){$("cam").className="cam hide";try{$("v").srcObject.getTracks().forEach(function(t){t.stop();});}catch(e){}}
@@ -54,7 +54,7 @@ var BR=null,BO="",WAIT={},SEQ=0,RDY=[];
 window.addEventListener("message",function(e){
   if(!/^https:\/\/([a-z0-9-]+\.)*(googleusercontent\.com|script\.google\.com)$/.test(e.origin))return;
   var m=e.data||{};
-  if(m.t==="basma-ready"){BR=e.source;BO=e.origin;RDY.splice(0).forEach(function(f){f();});}
+  if(m.t==="basma-ready"){mark("sys");BR=e.source;BO=e.origin;RDY.splice(0).forEach(function(f){f();});}
   else if(m.t==="basma"&&WAIT[m.id]){var w=WAIT[m.id];delete WAIT[m.id];clearTimeout(w.T);m.ok?w.y(m.r):w.n(new Error(m.err||"خطأ"));}
 });
 function api(fn,args,ms){return new Promise(function(y,n){
@@ -157,18 +157,17 @@ async function run(){
     show("جاري فتح الكاميرا...","wait");tip("لحظة...");
     var cam=startCam();
     cam.then(function(){tip("بص هنا...");},function(){});
-    var a=await Promise.all([cam,loadFace(),INFO?INFO:api("fcInit",[TOK,CODE],45000).then(function(r){mark("sys");return r;},function(){throw {cam:"النت ضعيف — جرب تاني"};})]);
-    INFO=a[2];
-    if(!INFO.ok){finish(INFO.msg,false);BUSY=false;return;}
+    await Promise.all([cam,loadFace()]);
+    if(!INFO)INFO={ok:true,name:NAME,enrolled:H.e==="1"};
     show(INFO.enrolled?"أهلاً "+INFO.name:"أهلاً "+INFO.name+" — دي أول مرة، بنسجّل وشك","wait");
     var S=await shots(INFO.enrolled?1:3);
     tip("تمام ✅");show("جاري التسجيل... متقفلش الصفحة","wait");
     await waitLoc();
-    var r=await send(S,TYPE,TK),ty=TYPE;
+    mark("send");var r=await send(S,TYPE,TK),ty=TYPE;
     if(r.confirm){if(window.confirm(r.msg)){ty="in!";r=await send(S,"in!",TK);}else{finish("تمام، مفيش حاجة اتسجلت",true);BUSY=false;return;}}
     photo(r,S,ty);
     if(r.ok){finish(r.msg,true);if(r.sync)api("branchSync",[CODE]).catch(function(){});}
-    else if(r.retry){if(r.enroll)INFO=null;show(r.msg,"err");tip("");retryBtn(true);}
+    else if(r.retry){if(r.enroll)INFO.enrolled=false;show(r.msg,"err");tip("");retryBtn(true);}
     else finish(r.msg,false);
   }catch(e){STOP=true;show((e&&e.cam)||"حصلت مشكلة — جرب تاني","err");tip("");retryBtn(true);if(!(e&&e.cam))console.error(e);}
   BUSY=false;
