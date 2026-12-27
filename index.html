@@ -160,7 +160,7 @@ function send(a,type,n,tk){
 // ===== البداية =====
 if(!OKU.test(U)||(!REG&&(!CODE||!TYPE))){show("افتح البصمة من اللينك أو الأيقونة اللي معاك","err");$("go").className="hide";return;}
 try{localStorage.setItem("pk_u",U);}catch(e){}
-$("alt").href=U;$("alt").className="";
+$("alt").href=U.replace("/macros/s/","/a/~/macros/s/");$("alt").className="";
 if(!window.PublicKeyCredential||!navigator.credentials){show("المتصفح ده مش بيدعم الطريقة دي — افتح من Safari أو Chrome","err");$("go").className="hide";return;}
 var f=document.createElement("iframe");f.src=U+"?kiosk=1&bridge=1";f.title="";f.setAttribute("aria-hidden","true");document.body.appendChild(f);
 setTimeout(function(){if(!BR)show("النت بطيء — استنى شوية، ولو فضلت كده اقفل الصفحة وافتحها تاني","err");},15000);

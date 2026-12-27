@@ -37,7 +37,7 @@ iframe{position:fixed;width:1px;height:1px;border:0;opacity:0;left:0;top:0;point
 <script>
 (function(){
 "use strict";
-var T0=Date.now(),MARK={};function mark(k){if(!(k in MARK))MARK[k]=Math.round((Date.now()-T0)/100)/10;}
+var T0=Date.now(),MARK={},RUNS=0,LOOPS=0,LMS=0,WHY={};function mark(k){if(!(k in MARK))MARK[k]=Math.round((Date.now()-T0)/100)/10;}
 var CDN="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/";
 var $=function(i){return document.getElementById(i);};
 var H={};location.hash.slice(1).split("&").forEach(function(x){var i=x.indexOf("=");if(i>0){try{H[x.slice(0,i)]=decodeURIComponent(x.slice(i+1));}catch(e){}}});
@@ -47,7 +47,7 @@ function tip(t){$("tip").textContent=t;}
 function camOff(){$("cam").className="cam hide";try{$("v").srcObject.getTracks().forEach(function(t){t.stop();});}catch(e){}}
 if(!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(U)||!CODE||!TYPE||!TOK){camOff();show("افتح البصمة من اللينك أو الأيقونة اللي معاك","err");return;}
 $("title").textContent=(TYPE==="out"?"انصراف":"حضور")+" — بص في الكاميرا";
-$("alt").href=U;
+$("alt").href=U.replace("/macros/s/","/a/~/macros/s/");
 
 // ===== الكوبري لسيستم البصمة =====
 var BR=null,BO="",WAIT={},SEQ=0,RDY=[];
@@ -93,17 +93,22 @@ function loadFace(){return LIB||(LIB=(async function(){
   var N=faceapi.nets,M=CDN+"model";
   await Promise.all([N.tinyFaceDetector.loadFromUri(M),N.faceLandmark68Net.loadFromUri(M),N.faceRecognitionNet.loadFromUri(M)]);
   mark("lib");
+  // تسخين: أول حساب على الآيفون بطيء — بنعمله هنا والكاميرا لسه بتفتح
+  try{var w=document.createElement("canvas");w.width=w.height=320;var x=w.getContext("2d");x.fillStyle="#999";x.fillRect(0,0,320,320);
+    await faceapi.detectAllFaces(w,opt(320)).withFaceLandmarks();await N.faceLandmark68Net.detectLandmarks(w);await N.faceRecognitionNet.computeFaceDescriptor(w);}catch(e){}
+  mark("warm");
 })().catch(function(e){LIB=null;throw {cam:"النت ضعيف — ملفات الوش ما اتحملتش. جرب تاني"};}));}
 function opt(n){return new faceapi.TinyFaceDetectorOptions({inputSize:n,scoreThreshold:0.45});}
 var STOP=false;
 async function find(ms,need){ // وش واحد، قريب، باصص قدام
   var t0=Date.now(),ok=0,v=$("v");
   while(Date.now()-t0<ms&&!STOP){
-    var f=await faceapi.detectAllFaces(v,opt(320)).withFaceLandmarks(),h="";
-    if(f.length>1)h="خليك لوحدك قدام الكاميرا";
-    else if(!f.length)h="حط وشك جوه الدايرة";
+    var q0=Date.now(),f=await faceapi.detectAllFaces(v,opt(320)).withFaceLandmarks(),h="",k="";LOOPS++;LMS+=Date.now()-q0;
+    if(f.length>1){h="خليك لوحدك قدام الكاميرا";k="ناس";}
+    else if(!f.length){h="حط وشك جوه الدايرة";k="مفيش";}
     else{var p=f[0].landmarks.positions,w=p[16].x-p[0].x,yaw=w>0?(p[30].x-(p[0].x+p[16].x)/2)/w:1,sz=f[0].detection.box.width/(v.videoWidth||640);
-      if(sz<0.22)h="قرّب الموبايل شوية";else if(Math.abs(yaw)>0.14)h="بص للكاميرا على طول";}
+      if(sz<0.2){h="قرّب الموبايل شوية";k="بعيد";}else if(Math.abs(yaw)>0.17){h="بص للكاميرا على طول";k="لف";}}
+    if(k)WHY[k]=(WHY[k]||0)+1;
     if(h){ok=0;$("oval").className="";tip(h);}else{$("oval").className="good";tip("خليك ثابت...");if(++ok>=need)return true;}
     await sleep(20);
   }
@@ -122,7 +127,7 @@ async function shots(n){
     if(!(await find(20000,out.length?1:2)))throw {cam:"ما شفناش وشك كويس — اقف في نور كويس وجرب تاني"};
     var g=await grab();if(!g)continue;
     out.push(g.d);if(!img)img=g.img;
-    if(n>1&&out.length<n){tip("بنسجّل وشك أول مرة... "+out.length+" من "+n);await sleep(600);}
+    if(n>1&&out.length<n){tip("بنسجّل وشك أول مرة... "+out.length+" من "+n);await sleep(350);}
   }
   mark("face");return {d:out,img:img};
 }
@@ -131,10 +136,11 @@ async function shots(n){
 var BUSY=false,INFO=null;
 function retryBtn(on){$("again").className=on?"b":"b hide";}
 function finish(t,ok){camOff();show(t,ok?"ok":"err");$("title").textContent=ok?"تم ✅":"";$("alt").className="";
-  if(ok){mark("end");$("tm").textContent="⏱️ "+MARK.end+" ثانية";}}
+  mark("end");$("tm").textContent="⏱️ "+MARK.end+" ثانية";}
+function tmS(){return "كام "+MARK.cam+" ملف "+MARK.lib+" سخن "+MARK.warm+" سيستم "+MARK.sys+" وش "+MARK.face+" موقع "+(MARK.loc||"-")+" مرة "+RUNS+" لفة "+LOOPS+"×"+Math.round(LMS/Math.max(1,LOOPS))+" "+Object.keys(WHY).map(function(k){return k+WHY[k];}).join(",");}
 async function send(S,type,tk){
-  var p={tok:TOK,code:CODE,type:type,d:S.d,lat:POS?POS.lat:null,lng:POS?POS.lng:null,acc:POS?POS.acc:null,err:PERR,ua:navigator.userAgent,ip:IP,qr:QR,jit:jit(),raw:rawS(),tk:tk,
-    tm:"كاميرا "+MARK.cam+" ملفات "+MARK.lib+" موقع "+(MARK.loc||"-")+" سيستم "+MARK.sys+" وش "+MARK.face};
+  var p={tok:TOK,code:CODE,type:type,d:S.d,lat:POS?POS.lat:null,lng:POS?POS.lng:null,acc:POS?POS.acc:null,err:PERR,ua:navigator.userAgent+(/^99/.test(CODE)?" ⏱️ "+tmS():""),ip:IP,qr:QR,jit:jit(),raw:rawS(),tk:tk,
+    tm:tmS()};
   for(var n=0;n<7;n++){
     var r;
     try{r=await api("fcPunch",[p],75000);}
@@ -146,7 +152,7 @@ async function send(S,type,tk){
 }
 function photo(r,S,type){if(r.photo)api("fcAfter",[TOK,CODE,type,r.photo,r.enr||"",S.img],90000).catch(function(){});}
 async function run(){
-  if(BUSY)return;BUSY=true;STOP=false;retryBtn(false);$("cam").className="cam";
+  if(BUSY)return;BUSY=true;STOP=false;RUNS++;retryBtn(false);$("cam").className="cam";
   try{
     show("جاري فتح الكاميرا...","wait");tip("لحظة...");
     var cam=startCam();
