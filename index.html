@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>تأكيد البصمة</title>
+<style>
+body{font-family:Tahoma,Arial,sans-serif;background:#f4f4f1;margin:0;padding:16px;color:#222}
+.card{max-width:420px;margin:0 auto;background:#fff;border-radius:16px;padding:20px;border:1px solid #e3e1da}
+h1{font-size:20px;margin:0 0 6px;text-align:center}
+#who{text-align:center;color:#555;font-size:16px;margin-bottom:12px}
+label{display:block;font-size:14px;color:#555;margin:10px 0 4px}
+input{width:100%;box-sizing:border-box;font-size:20px;padding:12px;border:1px solid #ccc;border-radius:10px;text-align:center}
+#go{width:100%;margin-top:16px;font-size:20px;font-weight:bold;padding:20px 8px;border:0;border-radius:12px;background:#0c447c;color:#fff}
+#go:disabled{opacity:.5}
+#loc,#msg{font-size:15px;padding:12px;border-radius:10px;text-align:center;margin-top:12px;line-height:1.7}
+#msg{font-size:17px}
+.ok{background:#eaf3de;color:#27500a}.err{background:#fcebeb;color:#791f1f}.wait{background:#e6f1fb;color:#0c447c}
+.hide{display:none}
+#alt{display:block;text-align:center;margin-top:16px;color:#0c447c;font-size:15px}
+iframe{position:absolute;width:1px;height:1px;border:0;opacity:0;left:-10px}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1 id="title">تأكيد البصمة</h1>
+  <div id="who"></div>
+  <div id="regf" class="hide">
+    <label for="code">الكود</label><input id="code" inputmode="numeric" autocomplete="off">
+    <label for="pin">الرقم السري</label><input id="pin" type="password" inputmode="numeric" autocomplete="off">
+  </div>
+  <button id="go" type="button" disabled>لحظة...</button>
+  <div id="loc" class="wait hide"></div>
+  <div id="msg" class="wait" role="status">جاري التجهيز...</div>
+  <a id="alt" class="hide">الرجوع لصفحة البصمة</a>
+</div>
+<script>
+(function(){
+"use strict";
+var $=function(i){return document.getElementById(i);};
+var H={};location.hash.slice(1).split("&").forEach(function(x){var i=x.indexOf("=");if(i>0){try{H[x.slice(0,i)]=decodeURIComponent(x.slice(i+1));}catch(e){}}});
+var OKU=/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+var U=H.u||"";if(!OKU.test(U)){try{U=localStorage.getItem("pk_u")||"";}catch(e){}}
+var REG=H.reg==="1",CODE=/^\d{3,6}$/.test(H.c||"")?H.c:"",TYPE=H.t==="out"?"out":(H.t==="in"||H.t==="in!"?H.t:""),QR=String(H.q||"").slice(0,40);
+var TN={"in":"حضور","in!":"حضور","out":"انصراف"};
+function show(t,c){var m=$("msg");m.textContent=t;m.className=c;}
+function btn(t,on){$("go").textContent=t;$("go").disabled=!on;}
+function b64(buf){var b=new Uint8Array(buf),s="";for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
+function unb(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";var r=atob(s),b=new Uint8Array(r.length);for(var i=0;i<r.length;i++)b[i]=r.charCodeAt(i);return b;}
+function hex(b){return Array.prototype.map.call(b,function(x){return("0"+x.toString(16)).slice(-2);}).join("");}
+function txt(s){return new TextEncoder().encode(s);}
+
+// ===== الكوبري لسيستم البصمة =====
+var BR=null,BO="",WAIT={},SEQ=0,RDY=[];
+window.addEventListener("message",function(e){
+  if(!/^https:\/\/([a-z0-9-]+\.)*(googleusercontent\.com|script\.google\.com)$/.test(e.origin))return;
+  var m=e.data||{};
+  if(m.t==="basma-ready"){BR=e.source;BO=e.origin;RDY.splice(0).forEach(function(f){f();});}
+  else if(m.t==="basma"&&WAIT[m.id]){var w=WAIT[m.id];delete WAIT[m.id];clearTimeout(w.T);m.ok?w.y(m.r):w.n(new Error(m.err||"خطأ"));}
+});
+function api(fn,args,ms){return new Promise(function(y,n){
+  var go=function(){var id=++SEQ;WAIT[id]={y:y,n:n,T:setTimeout(function(){if(WAIT[id]){delete WAIT[id];n(new Error("timeout"));}},ms||60000)};BR.postMessage({t:"basma",id:id,fn:fn,args:args},BO);};
+  if(BR)go();else RDY.push(go);
+});}
+
+// ===== الموقع (نفس اللي في صفحة البصمة) =====
+var SAMP=[],POS=null,PERR="",IP="";
+function errText(e){if(!e)return "المتصفح مش بيدعم تحديد الموقع";if(e.code===1)return "اللوكيشن مرفوض أو مقفول من إعدادات الموبايل";if(e.code===2)return "الموبايل مش قادر يحدد الموقع";if(e.code===3)return "تحديد الموقع خد وقت طويل";return e.message||"سبب غير معروف";}
+function startLoc(){
+  var l=$("loc");l.className="wait";l.textContent="📍 جاري تحديد موقعك...";
+  if(!navigator.geolocation){PERR=errText(null);l.className="err";l.textContent="📍 "+PERR;return;}
+  navigator.geolocation.watchPosition(function(p){var c=p.coords,t=p.timestamp||Date.now();
+    SAMP.push({a:c.latitude,o:c.longitude,c:c.accuracy,t:t,h:c.altitude,v:c.speed,g:c.heading,l:Math.round(Date.now()-t)});if(SAMP.length>10)SAMP.shift();
+    POS={lat:c.latitude,lng:c.longitude,acc:c.accuracy,t:Date.now()};PERR="";l.className="ok";l.textContent="📍 الموقع متحدد ✅";
+  },function(e){if(POS)return;PERR=errText(e);l.className="err";l.textContent="📍 "+PERR+" — افتح اللوكيشن واسمح للصفحة";},{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+}
+function jit(){var ts={},cs={},S=[],nc=0;SAMP.forEach(function(s){if(ts[s.t])return;ts[s.t]=1;S.push(s);var k=s.a+","+s.o;if(!cs[k]){cs[k]=1;nc++;}});
+  var n=S.length;if(n<2)return n+"/"+nc+"/0/0/0";var R=111320,ml=0,mo=0,ma=0,j,q;for(j=0;j<n;j++){ml+=S[j].a;mo+=S[j].o;ma+=S[j].c;}ml/=n;mo/=n;ma/=n;var c2=Math.cos(ml*Math.PI/180),vp=0,va=0,mj=0;
+  for(q=0;q<n;q++){var dy=(S[q].a-ml)*R,dx=(S[q].o-mo)*R*c2;vp+=dx*dx+dy*dy;va+=(S[q].c-ma)*(S[q].c-ma);if(q>=2){var y2=(S[q].a-S[q-1].a)*R,x2=(S[q].o-S[q-1].o)*R*c2,jj=Math.sqrt(x2*x2+y2*y2);if(jj>mj)mj=jj;}}
+  return n+"/"+nc+"/"+(Math.round(Math.sqrt(vp/n)*100)/100)+"/"+(Math.round(Math.sqrt(va/n)*100)/100)+"/"+Math.round(mj);}
+function rawS(){return SAMP.map(function(s){return [s.a,s.o,Math.round(s.c*10)/10,s.h==null?"":Math.round(s.h),s.v==null?"":Math.round(s.v*10)/10,s.g==null?"":Math.round(s.g),s.l].join(",");}).join(";");}
+function waitLoc(cb){var t0=Date.now();(function w(){var d=Date.now()-t0;if((SAMP.length>=5&&POS)||(POS&&d>5000)||(!POS&&d>(QR?8000:16000)))cb();else setTimeout(w,250);})();}
+
+function pkErr(e,reg){var n=(e&&e.name)||"";
+  if(n==="NotAllowedError")return reg?"ما اتأكدش — دوس تاني ووافق بوشك أو صباعك. لو طلب iCloud Keychain وافق عليه":"ما اتأكدش — دوس تاني ووافق بوشك أو صباعك. لو ظهر لك كود QR يبقى ده مش الموبايل اللي سجّلت منه";
+  if(n==="InvalidStateError")return "الموبايل ده متسجل قبل كده بالفعل — كل موظف يسجّل من موبايله";
+  if(n==="NotSupportedError")return "الموبايل ده مش بيدعم الطريقة دي — كلم الـ HR";
+  return "حصلت مشكلة ("+(n||"خطأ")+") — جرب تاني";}
+var INFO=null,INFOT=0;
+function loadInfo(code){return api("pkInit",[code],45000).then(function(r){INFO=r;INFOT=Date.now();return r;});}
+
+// ===== التسجيل =====
+function pubXY(resp){ // المفتاح العام: x وy
+  try{var k=new Uint8Array(resp.getPublicKey());if(k.length===91&&k[26]===4)return [hex(k.slice(27,59)),hex(k.slice(59,91))];}catch(e){}
+  var h=hex(new Uint8Array(resp.attestationObject)),m=h.match(/a5010203262001215820([0-9a-f]{64})225820([0-9a-f]{64})/);
+  return m?[m[1],m[2]]:null;}
+var REGOK=false;
+function regStep(){
+  var code=$("code").value.trim(),pin=$("pin").value.trim();
+  if(!/^\d{3,6}$/.test(code)||!pin){show("اكتب الكود والرقم السري","err");return;}
+  if(!REGOK||INFO===null||Date.now()-INFOT>240000){
+    btn("لحظة...",false);show("جاري التأكد من بياناتك...","wait");
+    Promise.all([api("pkReg",[code,pin]),loadInfo(code)]).then(function(a){
+      if(!a[0].ok){show(a[0].msg,"err");btn("التالي",true);return;}
+      if(!a[1].ok){show(a[1].msg,"err");btn("التالي",true);return;}
+      REGOK=true;$("code").readOnly=$("pin").readOnly=true;$("who").textContent=a[0].name;
+      show("أهلاً "+a[0].name+" — دوس الزرار ووافق بوشك أو صباعك","wait");btn("🔑 سجّل موبايلي",true);
+    }).catch(function(){show("النت ضعيف — جرب تاني","err");btn("التالي",true);});
+    return;
+  }
+  btn("مستني موافقتك...",false);
+  navigator.credentials.create({publicKey:{rp:{id:INFO.rp,name:"بصمة الحضور"},user:{id:txt("basma-"+code),name:code,displayName:$("who").textContent||code},challenge:txt(INFO.chal),
+    pubKeyCredParams:[{type:"public-key",alg:-7}],timeout:120000,attestation:"none",
+    authenticatorSelection:{authenticatorAttachment:"platform",residentKey:"preferred",userVerification:"required"},
+    excludeCredentials:INFO.all.map(function(i){return {type:"public-key",id:unb(i)};})}})
+  .then(function(c){var k=pubXY(c.response);if(!k)throw {name:"NotSupportedError"};
+    show("جاري حفظ موبايلك...","wait");
+    return api("pkReg",[code,pin,INFO.chal,{id:b64(c.rawId),x:k[0],y:k[1]},navigator.userAgent]).then(function(r){
+      show(r.msg,r.ok?"ok":"err");if(r.ok)$("go").className="hide";else{REGOK=false;btn("جرب تاني",true);}
+    },function(){REGOK=false;show("النت فصل — بلّغ الـ HR يتأكد إن موبايلك اتسجل","err");btn("جرب تاني",true);});
+  }).catch(function(e){show(pkErr(e,true),"err");btn("🔑 سجّل موبايلي",true);});
+}
+
+// ===== البصمة =====
+function ready(){btn("🔑 "+TN[TYPE]+" — بوشك أو صباعك",true);}
+function prep(){btn("لحظة...",false);return loadInfo(CODE).then(function(r){
+    if(!r.ok){show(r.msg,"err");btn("مش متاح",false);return;}
+    if(!r.allow.length){show(r.wait?"موبايلك متسجل ومستني موافقة الـ HR":"موبايلك لسه متسجلش — كلم الـ HR","err");btn("مش متاح",false);return;}
+    show("دوس الزرار ووافق بوشك أو صباعك","wait");ready();
+  }).catch(function(){show("النت ضعيف — دوس إعادة المحاولة","err");btn("إعادة المحاولة",true);INFO=null;});}
+var DONE=false;
+function punchStep(){
+  if(!INFO||!INFO.ok){prep();return;}
+  if(Date.now()-INFOT>240000){prep();return;}
+  btn("مستني موافقتك...",false);
+  navigator.credentials.get({publicKey:{rpId:INFO.rp,challenge:txt(INFO.chal),timeout:120000,userVerification:"required",
+    allowCredentials:INFO.allow.map(function(i){return {type:"public-key",id:unb(i),transports:["internal"]};})}})
+  .then(function(c){
+    show("تمام ✅ جاري التسجيل... متقفلش الصفحة","wait");btn("جاري التسجيل...",false);
+    var a={id:b64(c.rawId),cd:b64(c.response.clientDataJSON),ad:b64(c.response.authenticatorData),sig:b64(c.response.signature)};
+    waitLoc(function(){send(a,TYPE,0,null);});
+  }).catch(function(e){show(pkErr(e,false),"err");prep2();});
+}
+function prep2(){INFO=null;loadInfo(CODE).then(function(r){if(r.ok&&r.allow.length)ready();}).catch(function(){btn("إعادة المحاولة",true);});}
+function send(a,type,n,tk){
+  var p=POS||{};
+  api("pkPunch",[{code:CODE,type:type,a:a,lat:POS?p.lat:null,lng:POS?p.lng:null,acc:POS?p.acc:null,err:PERR,ua:navigator.userAgent,ip:IP,qr:QR,jit:jit(),raw:rawS(),tk:tk}],75000).then(function(r){
+    if(r.busy){if(n>=6){show("❌ السيستم مشغول ومش متأكدين إن البصمة اتسجلت — افتح «ساعاتي» في صفحة البصمة واتأكد","err");prep2();return;}
+      show("⏳ السيستم مشغول — بنعيد لوحدنا، متقفلش الصفحة...","wait");setTimeout(function(){send(a,type,n+1,r.tk||tk);},4000);return;}
+    if(r.confirm){if(window.confirm(r.msg)){send(a,"in!",n,tk);}else{show("تمام، مفيش حاجة اتسجلت","ok");$("go").className="hide";}return;}
+    show(r.msg,r.ok?"ok":"err");
+    if(r.ok){DONE=true;$("go").className="hide";if(r.sync)api("branchSync",[CODE]).catch(function(){});}else prep2();
+  }).catch(function(){
+    if(n<4){show("النت ضعيف — بنتأكد إن البصمة اتسجلت...","wait");setTimeout(function(){send(a,type,n+1,tk);},3000);}
+    else{show("النت فصل — افتح «ساعاتي» في صفحة البصمة واتأكد إن البصمة اتسجلت","err");prep2();}
+  });
+}
+
+// ===== البداية =====
+if(!OKU.test(U)||(!REG&&(!CODE||!TYPE))){show("افتح البصمة من اللينك أو الأيقونة اللي معاك","err");$("go").className="hide";return;}
+try{localStorage.setItem("pk_u",U);}catch(e){}
+$("alt").href=U;$("alt").className="";
+if(!window.PublicKeyCredential||!navigator.credentials){show("المتصفح ده مش بيدعم الطريقة دي — افتح من Safari أو Chrome","err");$("go").className="hide";return;}
+var f=document.createElement("iframe");f.src=U+"?kiosk=1&bridge=1";f.title="";f.setAttribute("aria-hidden","true");document.body.appendChild(f);
+setTimeout(function(){if(!BR)show("النت بطيء — استنى شوية، ولو فضلت كده اقفل الصفحة وافتحها تاني","err");},15000);
+if(REG){
+  $("title").textContent="تسجيل موبايلك للبصمة";$("regf").className="";if(CODE)$("code").value=CODE;
+  btn("التالي",true);show("اكتب الكود والرقم السري ودوس التالي","wait");
+  $("go").onclick=regStep;
+}else{
+  $("title").textContent="تأكيد ال"+TN[TYPE];$("who").textContent="كود "+CODE;$("loc").className="wait";
+  startLoc();try{fetch("https://api.ipify.org?format=json").then(function(r){return r.json();}).then(function(j){IP=j.ip||"";}).catch(function(){});}catch(e){}
+  $("go").onclick=punchStep;prep();
+}
+})();
+</script>
+</body>
+</html>
